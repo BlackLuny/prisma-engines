@@ -1,8 +1,8 @@
 use std::borrow::Cow;
 
 use super::*;
-use constants::{aggregations, ordering};
 use crate::build::output_types::aggregation;
+use constants::{aggregations, ordering};
 use prisma_models::prelude::ParentContainer;
 
 #[derive(Debug, Default, Clone, Copy)]

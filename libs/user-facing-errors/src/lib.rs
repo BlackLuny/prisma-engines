@@ -121,6 +121,8 @@ impl Error {
 
     /// Construct a new UnknownError from a `PanicInfo` in a panic hook. `UnknownError`s created
     /// with this constructor will have a proper, useful backtrace.
+    // The 5.1 Nix toolchain predates the PanicHookInfo rename in Rust 1.81.
+    #[allow(deprecated)]
     pub fn new_in_panic_hook(panic_info: &std::panic::PanicInfo<'_>) -> Self {
         let message = panic_info
             .payload()
