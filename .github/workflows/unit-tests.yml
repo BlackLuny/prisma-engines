@@ -33,6 +33,8 @@ jobs:
 
       - run: |
             cargo test --workspace \
+                  --features schema-core/postgresql,schema-core/mysql,schema-core/sqlite,schema-core/mssql \
+                  --features request-handlers/postgresql,request-handlers/mysql,request-handlers/sqlite,request-handlers/mssql \
                   --exclude=query-engine \
                   --exclude=black-box-tests \
                   --exclude=query-engine-tests \
