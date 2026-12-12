@@ -12,12 +12,15 @@ LIBRARY_EXT := $(shell                            \
 
 default: build
 
-#####################
-# Boostrap commands #
-#####################
+###################
+# script wrappers #
+###################
 
 bootstrap-darwin:
 	script/bootstrap-darwin
+
+profile-shell:
+	script/profile-shell
 
 ##################
 # Build commands #
@@ -25,6 +28,9 @@ bootstrap-darwin:
 
 build:
 	cargo build
+
+build-qe:
+	cargo build --package query-engine
 
 # Emulate pedantic CI compilation.
 pedantic:
@@ -50,6 +56,11 @@ test-qe-st:
 # Single threaded thread execution, verbose.
 test-qe-verbose-st:
 	cargo test --package query-engine-tests -- --nocapture --test-threads 1
+
+# Black-box tests, exercising the query engine HTTP apis (metrics, tracing, etc)
+test-qe-black-box: build-qe
+	cargo test --package black-box-tests -- --test-threads 1
+
 
 ###########################
 # Database setup commands #
@@ -246,9 +257,9 @@ qe-dev-chinook-postgres10: start-postgres10
 qe-dev-mongo_4_4: start-mongodb_4_4
 	cp $(SCHEMA_EXAMPLES_PATH)/generic_mongo4.prisma $(DEV_SCHEMA_FILE)
 
-use-local-migration-engine:
+use-local-schema-engine:
 	cargo build --release
-	cp target/release/migration-engine $(PRISMA2_BINARY_PATH)/
+	cp target/release/schema-engine $(PRISMA2_BINARY_PATH)/
 
 use-local-query-engine:
 	cargo build --release

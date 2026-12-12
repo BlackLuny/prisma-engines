@@ -1,31 +1,23 @@
 //! The SQL migration connector.
 
 #![deny(rust_2018_idioms, unsafe_code, missing_docs)]
-#![allow(clippy::ptr_arg)] // remove after https://github.com/rust-lang/rust-clippy/issues/8482 is fixed and shipped
 
 mod apply_migration;
 mod database_schema;
-mod datamodel_calculator;
 mod error;
 mod flavour;
-mod introspection_helpers;
-mod introspection_map;
-mod introspection_pair;
+mod introspection;
 mod migration_pair;
-mod rendering;
-mod sanitize_datamodel_names;
 mod sql_destructive_change_checker;
 mod sql_migration;
 mod sql_migration_persistence;
 mod sql_renderer;
 mod sql_schema_calculator;
 mod sql_schema_differ;
-mod version_checker;
-mod warnings;
 
 use database_schema::SqlDatabaseSchema;
 use enumflags2::BitFlags;
-use flavour::*;
+use flavour::SqlFlavour;
 use migration_pair::MigrationPair;
 use psl::ValidatedSchema;
 use schema_connector::{migrations_directory::MigrationDirectory, *};
@@ -46,7 +38,7 @@ impl SqlSchemaConnector {
     #[cfg(feature = "postgresql")]
     pub fn new_postgres() -> Self {
         SqlSchemaConnector {
-            flavour: Box::<PostgresFlavour>::default(),
+            flavour: Box::new(flavour::PostgresFlavour::new_postgres()),
             host: Arc::new(EmptyHost),
         }
     }
@@ -55,7 +47,19 @@ impl SqlSchemaConnector {
     #[cfg(feature = "postgresql")]
     pub fn new_cockroach() -> Self {
         SqlSchemaConnector {
-            flavour: Box::new(PostgresFlavour::new_cockroach()),
+            flavour: Box::new(flavour::PostgresFlavour::new_cockroach()),
+            host: Arc::new(EmptyHost),
+        }
+    }
+
+    /// Initialize a PostgreSQL-like schema connector.
+    ///
+    /// Use [`Self::new_postgres()`] or [`Self::new_cockroach()`] instead when the provider is
+    /// explicitly specified by user or already known otherwise.
+    #[cfg(feature = "postgresql")]
+    pub fn new_postgres_like() -> Self {
+        SqlSchemaConnector {
+            flavour: Box::<flavour::PostgresFlavour>::default(),
             host: Arc::new(EmptyHost),
         }
     }
@@ -64,7 +68,7 @@ impl SqlSchemaConnector {
     #[cfg(feature = "sqlite")]
     pub fn new_sqlite() -> Self {
         SqlSchemaConnector {
-            flavour: Box::<SqliteFlavour>::default(),
+            flavour: Box::<flavour::SqliteFlavour>::default(),
             host: Arc::new(EmptyHost),
         }
     }
@@ -73,7 +77,7 @@ impl SqlSchemaConnector {
     #[cfg(feature = "mysql")]
     pub fn new_mysql() -> Self {
         SqlSchemaConnector {
-            flavour: Box::<MysqlFlavour>::default(),
+            flavour: Box::<flavour::MysqlFlavour>::default(),
             host: Arc::new(EmptyHost),
         }
     }
@@ -82,7 +86,7 @@ impl SqlSchemaConnector {
     #[cfg(feature = "mssql")]
     pub fn new_mssql() -> Self {
         SqlSchemaConnector {
-            flavour: Box::<MssqlFlavour>::default(),
+            flavour: Box::<flavour::MssqlFlavour>::default(),
             host: Arc::new(EmptyHost),
         }
     }
@@ -258,7 +262,7 @@ impl SchemaConnector for SqlSchemaConnector {
             let namespaces = Namespaces::from_vec(&mut namespace_names);
             let sql_schema = self.flavour.introspect(namespaces, ctx).await?;
             let search_path = self.flavour.search_path();
-            let datamodel = datamodel_calculator::calculate(&sql_schema, ctx, search_path);
+            let datamodel = introspection::datamodel_calculator::calculate(&sql_schema, ctx, search_path);
 
             Ok(datamodel)
         })

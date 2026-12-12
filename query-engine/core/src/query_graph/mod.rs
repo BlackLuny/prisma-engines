@@ -17,8 +17,8 @@ use petgraph::{
     visit::{EdgeRef as PEdgeRef, NodeIndexable},
     *,
 };
-use prisma_models::{FieldSelection, ModelRef, SelectionResult};
-use std::{borrow::Borrow, collections::HashSet, fmt};
+use prisma_models::{FieldSelection, Model, SelectionResult};
+use std::{collections::HashSet, fmt};
 
 pub type QueryGraphResult<T> = std::result::Result<T, QueryGraphError>;
 
@@ -210,7 +210,7 @@ impl QueryGraph {
         }
     }
 
-    pub fn root<F>(f: F) -> QueryGraphBuilderResult<QueryGraph>
+    pub(crate) fn root<F>(f: F) -> QueryGraphBuilderResult<QueryGraph>
     where
         F: FnOnce(&mut QueryGraph) -> QueryGraphBuilderResult<()>,
     {
@@ -270,12 +270,10 @@ impl QueryGraph {
     /// Returns all root nodes of the graph.
     /// A root node is defined by having no incoming edges.
     pub fn root_nodes(&self) -> Vec<NodeRef> {
-        let graph = self.graph.borrow();
-
-        graph
+        self.graph
             .node_indices()
             .filter_map(|node_ix| {
-                if graph.edges_directed(node_ix, Direction::Incoming).next().is_some() {
+                if self.graph.edges_directed(node_ix, Direction::Incoming).next().is_some() {
                     None
                 } else {
                     Some(NodeRef { node_ix })
@@ -750,7 +748,7 @@ impl QueryGraph {
     /// The `Reload` node is always a "find many" query.
     /// Unwraps are safe because we're operating on the unprocessed state of the graph (`Expressionista` changes that).
     fn insert_reloads(&mut self) -> QueryGraphResult<()> {
-        let reloads: Vec<(NodeRef, ModelRef, Vec<FieldSelection>)> = self
+        let reloads: Vec<(NodeRef, Model, Vec<FieldSelection>)> = self
             .graph
             .node_indices()
             .filter_map(|ix| {

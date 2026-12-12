@@ -65,7 +65,7 @@ impl<'tx> Transaction for SqlConnectorTransaction<'tx> {
 impl<'tx> ReadOperations for SqlConnectorTransaction<'tx> {
     async fn get_single_record(
         &mut self,
-        model: &ModelRef,
+        model: &Model,
         filter: &Filter,
         selected_fields: &FieldSelection,
         aggr_selections: &[RelAggregationSelection],
@@ -88,7 +88,7 @@ impl<'tx> ReadOperations for SqlConnectorTransaction<'tx> {
 
     async fn get_many_records(
         &mut self,
-        model: &ModelRef,
+        model: &Model,
         query_arguments: QueryArguments,
         selected_fields: &FieldSelection,
         aggr_selections: &[RelAggregationSelection],
@@ -124,7 +124,7 @@ impl<'tx> ReadOperations for SqlConnectorTransaction<'tx> {
 
     async fn aggregate_records(
         &mut self,
-        model: &ModelRef,
+        model: &Model,
         query_arguments: QueryArguments,
         selections: Vec<AggregationSelection>,
         group_by: Vec<ScalarFieldRef>,
@@ -143,20 +143,29 @@ impl<'tx> ReadOperations for SqlConnectorTransaction<'tx> {
 impl<'tx> WriteOperations for SqlConnectorTransaction<'tx> {
     async fn create_record(
         &mut self,
-        model: &ModelRef,
+        model: &Model,
         args: WriteArgs,
+        selected_fields: FieldSelection,
         trace_id: Option<String>,
-    ) -> connector::Result<SelectionResult> {
+    ) -> connector::Result<SingleRecord> {
         catch(self.connection_info.clone(), async move {
             let ctx = Context::new(&self.connection_info, trace_id.as_deref());
-            write::create_record(&self.inner, &self.connection_info.sql_family(), model, args, &ctx).await
+            write::create_record(
+                &self.inner,
+                &self.connection_info.sql_family(),
+                model,
+                args,
+                selected_fields,
+                &ctx,
+            )
+            .await
         })
         .await
     }
 
     async fn create_records(
         &mut self,
-        model: &ModelRef,
+        model: &Model,
         args: Vec<WriteArgs>,
         skip_duplicates: bool,
         trace_id: Option<String>,
@@ -170,7 +179,7 @@ impl<'tx> WriteOperations for SqlConnectorTransaction<'tx> {
 
     async fn update_records(
         &mut self,
-        model: &ModelRef,
+        model: &Model,
         record_filter: RecordFilter,
         args: WriteArgs,
         trace_id: Option<String>,
@@ -184,22 +193,23 @@ impl<'tx> WriteOperations for SqlConnectorTransaction<'tx> {
 
     async fn update_record(
         &mut self,
-        model: &ModelRef,
+        model: &Model,
         record_filter: RecordFilter,
         args: WriteArgs,
+        selected_fields: Option<FieldSelection>,
         trace_id: Option<String>,
-    ) -> connector::Result<Option<SelectionResult>> {
+    ) -> connector::Result<Option<SingleRecord>> {
         catch(self.connection_info.clone(), async move {
             let ctx = Context::new(&self.connection_info, trace_id.as_deref());
-            let mut res = write::update_record(&self.inner, model, record_filter, args, &ctx).await?;
-            Ok(res.pop())
+
+            write::update_record(&self.inner, model, record_filter, args, selected_fields, &ctx).await
         })
         .await
     }
 
     async fn delete_records(
         &mut self,
-        model: &ModelRef,
+        model: &Model,
         record_filter: RecordFilter,
         trace_id: Option<String>,
     ) -> connector::Result<usize> {
@@ -215,15 +225,16 @@ impl<'tx> WriteOperations for SqlConnectorTransaction<'tx> {
         upsert: connector_interface::NativeUpsert,
         trace_id: Option<String>,
     ) -> connector::Result<SingleRecord> {
-        #[cfg(not(any(feature = "postgresql", feature = "mssql", feature = "sqlite")))]
-        unreachable!();
-
         #[cfg(any(feature = "postgresql", feature = "mssql", feature = "sqlite"))]
-        catch(self.connection_info.clone(), async move {
-            let ctx = Context::new(&self.connection_info, trace_id.as_deref());
-            upsert::native_upsert(&self.inner, upsert, &ctx).await
-        })
-        .await
+        {
+            catch(self.connection_info.clone(), async move {
+                let ctx = Context::new(&self.connection_info, trace_id.as_deref());
+                upsert::native_upsert(&self.inner, upsert, &ctx).await
+            })
+            .await
+        }
+        #[cfg(not(any(feature = "postgresql", feature = "mssql", feature = "sqlite")))]
+        unreachable!()
     }
 
     async fn m2m_connect(
@@ -263,7 +274,7 @@ impl<'tx> WriteOperations for SqlConnectorTransaction<'tx> {
 
     async fn query_raw(
         &mut self,
-        _model: Option<&ModelRef>,
+        _model: Option<&Model>,
         inputs: HashMap<String, PrismaValue>,
         _query_type: Option<String>,
     ) -> connector::Result<serde_json::Value> {

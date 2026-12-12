@@ -1,6 +1,8 @@
 use crate::{parent_container::ParentContainer, CompositeType};
-use dml::FieldArity;
-use psl::{parser_database::ScalarFieldId, schema_ast::ast};
+use psl::{
+    parser_database::ScalarFieldId,
+    schema_ast::ast::{self, FieldArity},
+};
 use std::fmt::{Debug, Display};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -13,6 +15,13 @@ pub type CompositeField = crate::Zipper<CompositeFieldId>;
 pub type CompositeFieldRef = CompositeField;
 
 impl CompositeField {
+    pub fn borrowed_name<'a>(&self, schema: &'a psl::ValidatedSchema) -> &'a str {
+        match self.id {
+            CompositeFieldId::InModel(sfid) => schema.db.walk(sfid).name(),
+            CompositeFieldId::InCompositeType(id) => schema.db.walk(id).name(),
+        }
+    }
+
     pub fn arity(&self) -> FieldArity {
         match self.id {
             CompositeFieldId::InModel(sfid) => self.dm.walk(sfid).ast_field().arity,

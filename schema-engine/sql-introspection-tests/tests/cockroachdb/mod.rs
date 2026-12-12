@@ -1,11 +1,13 @@
+mod constraints;
 mod gin;
 
 use indoc::indoc;
-use schema_connector::{CompositeTypeDepth, IntrospectionContext, SchemaConnector};
+use schema_connector::{CompositeTypeDepth, ConnectorParams, IntrospectionContext, SchemaConnector};
 use sql_introspection_tests::test_api::*;
+use sql_schema_connector::SqlSchemaConnector;
 
 #[test_connector(tags(CockroachDb))]
-async fn introspecting_cockroach_db_with_postgres_provider(api: TestApi) {
+async fn introspecting_cockroach_db_with_postgres_provider_fails(api: TestApi) {
     let setup = r#"
         CREATE TABLE "myTable" (
             id   INTEGER PRIMARY KEY,
@@ -28,7 +30,25 @@ async fn introspecting_cockroach_db_with_postgres_provider(api: TestApi) {
 
     let schema = psl::parse_schema(schema).unwrap();
     let ctx = IntrospectionContext::new_config_only(schema, CompositeTypeDepth::Infinite, None);
-    api.api.introspect(&ctx).await.unwrap();
+
+    // Instantiate the schema connector manually for this test because `TestApi`
+    // chooses the provider type based on the current database under test and
+    // not on the `provider` field in the schema.
+    let mut engine = SqlSchemaConnector::new_postgres();
+    let params = ConnectorParams {
+        connection_string: api.connection_string().to_owned(),
+        preview_features: api.preview_features(),
+        shadow_database_connection_string: None,
+    };
+    engine.set_params(params).unwrap();
+
+    let err = engine.introspect(&ctx).await.unwrap_err().to_string();
+
+    let expected_err = expect![[r#"
+        You are trying to connect to a CockroachDB database, but the provider in your Prisma schema is `postgresql`. Please change it to `cockroachdb`.
+    "#]];
+
+    expected_err.assert_eq(&err);
 }
 
 #[test_connector(tags(CockroachDb))]
@@ -363,17 +383,11 @@ async fn row_level_ttl_stopgap(api: &mut TestApi) -> TestResult {
     api.expect_datamodel(&expectation).await;
 
     let expectation = expect![[r#"
-        [
-          {
-            "code": 31,
-            "message": "These models are using a row level TTL setting defined in the database, which is not yet fully supported. Read more: https://pris.ly/d/row-level-ttl",
-            "affected": [
-              {
-                "model": "ttl_test"
-              }
-            ]
-          }
-        ]"#]];
+        *** WARNING ***
+
+        These models are using a row level TTL setting defined in the database, which is not yet fully supported. Read more: https://pris.ly/d/row-level-ttl
+          - "ttl_test"
+    "#]];
 
     api.expect_warnings(&expectation).await;
 
@@ -436,22 +450,12 @@ async fn commenting_stopgap(api: &mut TestApi) -> TestResult {
     api.expect_datamodel(&expectation).await;
 
     let expectation = expect![[r#"
-        [
-          {
-            "code": 36,
-            "message": "These objects have comments defined in the database, which is not yet fully supported. Read more: https://pris.ly/d/database-comments",
-            "affected": [
-              {
-                "type": "model",
-                "name": "a"
-              },
-              {
-                "type": "field",
-                "name": "a.val"
-              }
-            ]
-          }
-        ]"#]];
+        *** WARNING ***
+
+        These objects have comments defined in the database, which is not yet fully supported. Read more: https://pris.ly/d/database-comments
+          - Type: "model", name: "a"
+          - Type: "field", name: "a.val"
+    "#]];
 
     api.expect_warnings(&expectation).await;
 

@@ -4,9 +4,11 @@ use crate::{
     sql_schema_differ::{ColumnChange, ColumnChanges},
 };
 use enumflags2::BitFlags;
+#[cfg(feature = "postgresql")]
+use sql_schema_describer::postgres::{self, PostgresSchemaExt};
 use sql_schema_describer::{
     walkers::{TableColumnWalker, TableWalker},
-    *,
+    EnumId, ForeignKeyId, IndexId, SqlSchema, TableColumnId, TableId, UdtId, ViewId,
 };
 use std::{collections::BTreeSet, fmt::Write as _};
 
@@ -159,26 +161,25 @@ impl SqlMigration {
                 }
                 #[cfg(feature = "postgresql")]
                 SqlMigrationStep::CreateExtension(create_extension) => {
-                    let ext: &postgres::PostgresSchemaExt = self.schemas().next.downcast_connector_data();
+                    let ext: &PostgresSchemaExt = self.schemas().next.downcast_connector_data();
                     let extension = ext.get_extension(create_extension.id);
 
                     drift_items.insert((DriftType::CreatedExtension, &extension.name, idx));
                 }
                 #[cfg(feature = "postgresql")]
                 SqlMigrationStep::AlterExtension(alter_extension) => {
-                    let ext: &postgres::PostgresSchemaExt = self.schemas().previous.downcast_connector_data();
+                    let ext: &PostgresSchemaExt = self.schemas().previous.downcast_connector_data();
                     let extension = ext.get_extension(alter_extension.ids.previous);
 
                     drift_items.insert((DriftType::AlteredExtension, &extension.name, idx));
                 }
                 #[cfg(feature = "postgresql")]
                 SqlMigrationStep::DropExtension(drop_extension) => {
-                    let ext: &postgres::PostgresSchemaExt = self.schemas().previous.downcast_connector_data();
+                    let ext: &PostgresSchemaExt = self.schemas().previous.downcast_connector_data();
                     let extension = ext.get_extension(drop_extension.id);
 
                     drift_items.insert((DriftType::DroppedExtension, &extension.name, idx));
                 }
-                _ => (),
             };
         }
 
@@ -402,7 +403,7 @@ impl SqlMigration {
                 }
                 #[cfg(feature = "postgresql")]
                 SqlMigrationStep::CreateExtension(create_extension) => {
-                    let ext: &postgres::PostgresSchemaExt = self.schemas().next.downcast_connector_data();
+                    let ext: &PostgresSchemaExt = self.schemas().next.downcast_connector_data();
                     out.push_str("  - ");
                     out.push_str(&ext.get_extension(create_extension.id).name);
                     out.push('\n');
@@ -411,7 +412,6 @@ impl SqlMigration {
                 SqlMigrationStep::AlterExtension(_) => {}
                 #[cfg(feature = "postgresql")]
                 SqlMigrationStep::DropExtension(_) => {}
-                _ => {}
             }
         }
 

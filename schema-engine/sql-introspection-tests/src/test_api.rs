@@ -6,7 +6,6 @@ use schema_connector::CompositeTypeDepth;
 use schema_connector::ConnectorResult;
 use schema_connector::IntrospectionContext;
 use schema_connector::IntrospectionResult;
-use schema_connector::Version;
 use schema_connector::ViewDefinition;
 pub use test_macros::test_connector;
 pub use test_setup::{BitFlags, Capabilities, Tags};
@@ -74,19 +73,30 @@ impl TestApi {
             me.set_params(params).unwrap();
 
             (Quaint::new(&cs).await.unwrap(), cs, me)
-        } else if tags.contains(Tags::Postgres) {
+        } else if tags.contains(Tags::Postgres) && !tags.contains(Tags::CockroachDb) {
             let (_, q, cs) = args.create_postgres_database().await;
-            if tags.contains(Tags::CockroachDb) {
-                q.raw_cmd(
-                    r#"
-                    SET default_int_size = 4;
-                    "#,
-                )
-                .await
-                .unwrap();
-            }
-
             let mut me = SqlSchemaConnector::new_postgres();
+
+            let params = ConnectorParams {
+                connection_string: cs.to_owned(),
+                preview_features,
+                shadow_database_connection_string: None,
+            };
+            me.set_params(params).unwrap();
+
+            (q, cs, me)
+        } else if tags.contains(Tags::CockroachDb) {
+            let (_, q, cs) = args.create_postgres_database().await;
+
+            q.raw_cmd(
+                r#"
+                SET default_int_size = 4;
+                "#,
+            )
+            .await
+            .unwrap();
+
+            let mut me = SqlSchemaConnector::new_cockroach();
 
             let params = ConnectorParams {
                 connection_string: cs.to_owned(),
@@ -229,21 +239,18 @@ impl TestApi {
         let data_model = parse_datamodel(&format!("{}{}", self.pure_config(), data_model_string));
         let introspection_result = self.test_introspect_internal(data_model, false).await?;
 
-        Ok(serde_json::to_string(&introspection_result.warnings)?)
-    }
+        let warnings = introspection_result.warnings.unwrap_or_default();
 
-    pub async fn introspect_version(&mut self) -> Result<Version> {
-        let previous_schema = psl::validate(self.pure_config().into());
-        let introspection_result = self.test_introspect_internal(previous_schema, false).await?;
-
-        Ok(introspection_result.version)
+        Ok(warnings)
     }
 
     pub async fn introspection_warnings(&mut self) -> Result<String> {
         let previous_schema = psl::validate(self.pure_config().into());
         let introspection_result = self.test_introspect_internal(previous_schema, false).await?;
 
-        Ok(serde_json::to_string(&introspection_result.warnings)?)
+        let warnings = introspection_result.warnings.unwrap_or_default();
+
+        Ok(warnings)
     }
 
     pub fn sql_family(&self) -> SqlFamily {
@@ -362,7 +369,9 @@ impl TestApi {
         let previous_schema = psl::validate(self.pure_config().into());
         let introspection_result = self.test_introspect_internal(previous_schema, true).await.unwrap();
 
-        expectation.assert_eq(&serde_json::to_string_pretty(&introspection_result.warnings).unwrap());
+        let warnings = introspection_result.warnings.unwrap_or_default();
+
+        expectation.assert_eq(&warnings);
     }
 
     pub async fn expect_no_warnings(&mut self) {
@@ -370,7 +379,7 @@ impl TestApi {
         let introspection_result = self.test_introspect_internal(previous_schema, true).await.unwrap();
 
         dbg!(&introspection_result.warnings);
-        assert!(introspection_result.warnings.is_empty())
+        assert!(introspection_result.warnings.is_none())
     }
 
     pub async fn expect_re_introspected_datamodel(&mut self, schema: &str, expectation: expect_test::Expect) {
@@ -384,7 +393,9 @@ impl TestApi {
         let data_model = parse_datamodel(&format!("{}{}", self.pure_config(), schema));
         let introspection_result = self.test_introspect_internal(data_model, false).await.unwrap();
 
-        expectation.assert_eq(&serde_json::to_string_pretty(&introspection_result.warnings).unwrap());
+        let warnings = introspection_result.warnings.unwrap_or_default();
+
+        expectation.assert_eq(&warnings);
     }
 
     pub fn assert_eq_datamodels(&self, expected_without_header: &str, result_with_header: &str) {

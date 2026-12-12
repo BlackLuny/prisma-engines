@@ -995,6 +995,7 @@ fn all_postgres_column_types_must_work(api: TestApi) {
                     length: None,
                 },
             ],
+            check_constraints: [],
             views: [],
             view_columns: [],
             procedures: [],
@@ -1021,6 +1022,7 @@ fn all_postgres_column_types_must_work(api: TestApi) {
                     BTree,
                 ),
             ],
+            expression_indexes: [],
             index_null_position: {},
             constraint_options: {
                 Index(
@@ -1034,6 +1036,7 @@ fn all_postgres_column_types_must_work(api: TestApi) {
             table_options: [
                 {},
             ],
+            exclude_constraints: [],
             sequences: [
                 Sequence {
                     namespace_id: NamespaceId(
@@ -1204,9 +1207,11 @@ fn postgres_sequences_must_work(api: TestApi) {
         PostgresSchemaExt {
             opclasses: [],
             indexes: [],
+            expression_indexes: [],
             index_null_position: {},
             constraint_options: {},
             table_options: [],
+            exclude_constraints: [],
             sequences: [
                 Sequence {
                     namespace_id: NamespaceId(
@@ -1460,6 +1465,7 @@ fn escaped_quotes_in_string_defaults_must_be_unescaped(api: TestApi) {
                     length: None,
                 },
             ],
+            check_constraints: [],
             views: [],
             view_columns: [],
             procedures: [],
@@ -1539,6 +1545,7 @@ fn seemingly_escaped_backslashes_in_string_literals_must_not_be_unescaped(api: T
             foreign_key_columns: [],
             indexes: [],
             index_columns: [],
+            check_constraints: [],
             views: [],
             view_columns: [],
             procedures: [],
@@ -1799,9 +1806,11 @@ fn extensions_are_described_correctly(api: TestApi) {
         PostgresSchemaExt {
             opclasses: [],
             indexes: [],
+            expression_indexes: [],
             index_null_position: {},
             constraint_options: {},
             table_options: [],
+            exclude_constraints: [],
             sequences: [],
             extensions: [
                 DatabaseExtension {
@@ -2037,6 +2046,7 @@ fn multiple_schemas_with_same_table_names_are_described(api: TestApi) {
                     length: None,
                 },
             ],
+            check_constraints: [],
             views: [],
             view_columns: [],
             procedures: [],
@@ -2525,6 +2535,7 @@ fn multiple_schemas_with_same_foreign_key_are_described(api: TestApi) {
                     length: None,
                 },
             ],
+            check_constraints: [],
             views: [],
             view_columns: [],
             procedures: [],

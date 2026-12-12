@@ -1,8 +1,7 @@
-use std::fmt::Display;
-
 use crate::filter::Filter;
 use itertools::Itertools;
 use prisma_models::prelude::DomainError;
+use std::fmt::Display;
 use thiserror::Error;
 use user_facing_errors::{query_engine::DatabaseConstraint, KnownError};
 
@@ -35,9 +34,8 @@ impl ConnectorError {
                     column: column.clone(),
                 }))
             }
-            #[cfg(feature = "sql")]
             ErrorKind::InvalidDatabaseUrl { details, url: _ } => {
-                let details = user_facing_errors::quaint::invalid_connection_string_description(details);
+                let details = user_facing_errors::invalid_connection_string_description(details);
 
                 Some(KnownError::new(user_facing_errors::common::InvalidConnectionString {
                     details,
@@ -265,6 +263,9 @@ pub enum ErrorKind {
 
     #[error("Replica Set required for Transactions")]
     MongoReplicaSetRequired,
+
+    #[error("Unsupported connector: {0}")]
+    UnsupportedConnector(String),
 }
 
 impl From<DomainError> for ConnectorError {

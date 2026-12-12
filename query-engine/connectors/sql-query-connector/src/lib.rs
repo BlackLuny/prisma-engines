@@ -1,9 +1,4 @@
-#![allow(
-    clippy::wrong_self_convention,
-    clippy::branches_sharing_code,
-    clippy::needless_borrow,
-    clippy::needless_collect
-)]
+#![allow(clippy::wrong_self_convention)]
 #![deny(unsafe_code)]
 
 mod column_metadata;
@@ -25,8 +20,21 @@ mod value;
 mod value_ext;
 
 use self::{column_metadata::*, context::Context, filter_conversion::*, query_ext::QueryExt, row::*};
+use quaint::prelude::Queryable;
 
-pub use database::*;
+pub use database::FromSource;
+
+#[cfg(feature = "mssql")]
+pub use database::Mssql;
+#[cfg(feature = "mysql")]
+pub use database::Mysql;
+#[cfg(feature = "postgresql")]
+pub use database::PostgreSql;
+#[cfg(feature = "sqlite")]
+pub use database::Sqlite;
+
+#[cfg(feature = "js-connectors")]
+pub use database::{register_js_connector, Js};
 pub use error::SqlError;
 
 type Result<T> = std::result::Result<T, error::SqlError>;

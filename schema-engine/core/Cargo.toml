@@ -3,15 +3,6 @@ edition = "2021"
 name = "schema-core"
 version = "0.1.0"
 
-[features]
-mongodb = ["mongodb-schema-connector"]
-sql = ["sql-schema-connector"]
-mysql = ["sql", "sql-schema-connector/mysql"]
-sqlite = ["sql", "sql-schema-connector/sqlite"]
-postgresql = ["sql", "sql-schema-connector/postgresql"]
-mssql = ["sql", "sql-schema-connector/mssql"]
-vendored-openssl = ["sql-schema-connector/vendored-openssl"]
-
 [dependencies]
 psl.workspace = true
 schema-connector = { path = "../connectors/schema-connector" }
@@ -21,7 +12,7 @@ user-facing-errors = { path = "../../libs/user-facing-errors" }
 
 async-trait = "0.1.17"
 chrono = { version = "0.4", features = ["serde"] }
-enumflags2 = "0.7.1"
+enumflags2 = "0.7.7"
 jsonrpc-core = "17.0"
 serde.workspace = true
 serde_json.workspace = true
@@ -33,3 +24,12 @@ url = "2.1.1"
 
 [build-dependencies]
 json-rpc-api-build = { path = "../json-rpc-api-build" }
+
+[features]
+vendored-openssl = ["sql-schema-connector/vendored-openssl"]
+sql = ["sql-schema-connector"]
+postgresql = ["sql", "sql-schema-connector/postgresql"]
+sqlite = ["sql", "sql-schema-connector/sqlite"]
+mysql = ["sql", "sql-schema-connector/mysql"]
+mssql = ["sql", "sql-schema-connector/mssql"]
+mongodb = ["mongodb-schema-connector"]

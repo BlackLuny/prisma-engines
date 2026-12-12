@@ -121,6 +121,8 @@ impl Error {
 
     /// Construct a new UnknownError from a `PanicInfo` in a panic hook. `UnknownError`s created
     /// with this constructor will have a proper, useful backtrace.
+    // The 5.1 Nix toolchain predates the PanicHookInfo rename in Rust 1.81.
+    #[allow(deprecated)]
     pub fn new_in_panic_hook(panic_info: &std::panic::PanicInfo<'_>) -> Self {
         let message = panic_info
             .payload()
@@ -215,4 +217,15 @@ impl From<KnownError> for Error {
             batch_request_idx: None,
         }
     }
+}
+
+pub fn invalid_connection_string_description(error_details: &str) -> String {
+    let docs = r#"https://www.prisma.io/docs/reference/database-reference/connection-urls"#;
+
+    let details = indoc::formatdoc! {r#"
+		{} in database URL. Please refer to the documentation in {} for constructing a correct
+		connection string. In some cases, certain characters must be escaped. Please
+		check the string for any illegal characters."#, error_details, docs};
+
+    details.replace('\n', " ")
 }
