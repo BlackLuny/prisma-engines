@@ -33,9 +33,11 @@ jobs:
       - name: Install cargo-codspeed
         run: cargo install cargo-codspeed
 
-      - name: Build the benchmark target(s)
-        run: cargo codspeed build
-        working-directory: ./query-engine/schema-builder
+      - name: Build schema benchmarks
+        run: cargo codspeed build -p schema
+
+      - name: Build request handler benchmarks
+        run: cargo codspeed build -p request-handlers
 
       - name: Run the benchmarks
         uses: CodSpeedHQ/action@v1
