@@ -2,7 +2,7 @@ use std::borrow::Cow;
 
 use super::*;
 use constants::{aggregations, ordering};
-use output_types::aggregation;
+use crate::build::output_types::aggregation;
 use prisma_models::prelude::ParentContainer;
 
 #[derive(Debug, Default, Clone, Copy)]

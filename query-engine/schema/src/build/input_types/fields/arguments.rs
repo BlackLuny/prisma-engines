@@ -1,6 +1,6 @@
 use super::*;
 use constants::args;
-use input_types::objects::order_by_objects::OrderByOptions;
+use crate::build::input_types::objects::order_by_objects::OrderByOptions;
 use mutations::create_one;
 use objects::*;
 use prisma_models::{prelude::ParentContainer, CompositeFieldRef};
