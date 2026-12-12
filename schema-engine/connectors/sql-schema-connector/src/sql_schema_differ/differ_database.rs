@@ -276,8 +276,8 @@ impl<'a> DifferDatabase<'a> {
             .filter(move |previous| !self.next_enums().any(|next| enums_match(previous, &next)))
     }
 
-    #[cfg(feature = "postgresql")]
     /// Extensions not present in the previous schema.
+    #[cfg(feature = "postgresql")]
     pub(crate) fn created_extensions(&self) -> impl Iterator<Item = ExtensionId> + '_ {
         self.extensions
             .values()
@@ -285,8 +285,8 @@ impl<'a> DifferDatabase<'a> {
             .filter_map(|pair| pair.next)
     }
 
-    #[cfg(feature = "postgresql")]
     /// Non-relocatable extensions present in both schemas with changed values.
+    #[cfg(feature = "postgresql")]
     pub(crate) fn non_relocatable_extension_pairs<'db>(
         &'db self,
     ) -> impl Iterator<Item = MigrationPair<ExtensionWalker<'a>>> + 'db {
@@ -301,8 +301,8 @@ impl<'a> DifferDatabase<'a> {
         })
     }
 
-    #[cfg(feature = "postgresql")]
     /// Relocatable extensions present in both schemas with changed values.
+    #[cfg(feature = "postgresql")]
     pub(crate) fn relocatable_extension_pairs<'db>(
         &'db self,
     ) -> impl Iterator<Item = MigrationPair<ExtensionWalker<'a>>> + 'db {

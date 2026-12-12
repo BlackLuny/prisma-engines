@@ -22,6 +22,7 @@ use std::{
     any::type_name,
     collections::{BTreeMap, HashMap},
     convert::TryInto,
+    iter::Peekable,
 };
 use tracing::trace;
 
@@ -147,9 +148,11 @@ pub enum ConstraintOption {
 pub struct PostgresSchemaExt {
     pub opclasses: Vec<(IndexColumnId, SQLOperatorClass)>,
     pub indexes: Vec<(IndexId, SqlIndexAlgorithm)>,
+    pub expression_indexes: Vec<(TableId, String)>,
     pub index_null_position: HashMap<IndexColumnId, IndexNullPosition>,
     pub constraint_options: HashMap<Constraint, BitFlags<ConstraintOption>>,
     pub table_options: Vec<BTreeMap<String, String>>,
+    pub exclude_constraints: Vec<(TableId, String)>,
     /// The schema's sequences.
     pub sequences: Vec<Sequence>,
     /// The extensions included in the schema(s).
@@ -246,6 +249,21 @@ impl PostgresSchemaExt {
             Some(opts) => opts.contains(ConstraintOption::Deferrable) || opts.contains(ConstraintOption::Deferred),
             None => false,
         }
+    }
+
+    pub fn exclude_constraints(&self, table_id: TableId) -> impl ExactSizeIterator<Item = &str> {
+        let low = self.exclude_constraints.partition_point(|(id, _)| *id < table_id);
+        let high = self.exclude_constraints[low..].partition_point(|(id, _)| *id <= table_id);
+
+        self.exclude_constraints[low..low + high]
+            .iter()
+            .map(|(_, name)| name.as_str())
+    }
+
+    pub fn uses_exclude_constraint(&self, id: TableId) -> bool {
+        self.exclude_constraints
+            .binary_search_by_key(&id, |(id, _)| *id)
+            .is_ok()
     }
 }
 
@@ -542,6 +560,7 @@ impl<'a> super::SqlSchemaDescriberBackend for SqlSchemaDescriber<'a> {
         let table_names = self.get_table_names(&mut sql_schema, &mut pg_ext).await?;
 
         // order matters
+        self.get_constraints(&table_names, &mut sql_schema, &mut pg_ext).await?;
         self.get_views(&mut sql_schema).await?;
         self.get_enums(&mut sql_schema).await?;
         self.get_columns(&mut sql_schema).await?;
@@ -757,6 +776,12 @@ impl<'a> SqlSchemaDescriber<'a> {
                 BitFlags::empty()
             };
 
+            let constraints_key = (namespace.clone(), cloned_name);
+
+            // TODO: we could build this without check and exclusion constraints.
+            // We could then mutate the tables by id to add these constraints as "properties".
+            // This would allow "get_constraints" to avoid using BTreeMaps in favor of mutating
+            // the map in place.
             let id = sql_schema.push_table_with_properties(
                 table_name,
                 sql_schema.get_namespace_id(&namespace).unwrap(),
@@ -764,7 +789,7 @@ impl<'a> SqlSchemaDescriber<'a> {
                 description,
             );
 
-            map.insert((namespace, cloned_name), id);
+            map.insert(constraints_key, id);
         }
 
         Ok(map)
@@ -1219,6 +1244,53 @@ impl<'a> SqlSchemaDescriber<'a> {
         Ok(())
     }
 
+    /// Return the constraints that are not primary keys, foreign keys, or unique keys.
+    /// Namely, this returns CHECK and EXCLUDE constraints.
+    async fn get_constraints(
+        &self,
+        table_names: &IndexMap<(String, String), TableId>,
+        sql_schema: &mut SqlSchema,
+        pg_ext: &mut PostgresSchemaExt,
+    ) -> DescriberResult<()> {
+        let namespaces = &sql_schema.namespaces;
+        let sql = include_str!("postgres/constraints_query.sql");
+
+        let rows = self
+            .conn
+            .query_raw(
+                sql,
+                &[Array(Some(namespaces.iter().map(|v| v.as_str().into()).collect()))],
+            )
+            .await?;
+
+        for row in rows {
+            let namespace = row.get_expect_string("namespace");
+            let table_name = row.get_expect_string("table_name");
+            let constraint_name = row.get_expect_string("constraint_name");
+            let constraint_type = row.get_expect_char("constraint_type");
+
+            let table_id = match table_names.get(&(namespace, table_name)) {
+                Some(id) => *id,
+                None => continue,
+            };
+
+            match constraint_type {
+                'c' => {
+                    sql_schema.check_constraints.push((table_id, constraint_name));
+                }
+                'x' => {
+                    pg_ext.exclude_constraints.push((table_id, constraint_name));
+                }
+                _ => (),
+            }
+        }
+
+        sql_schema.check_constraints.sort_by_key(|(id, _)| *id);
+        pg_ext.exclude_constraints.sort_by_key(|(id, _)| *id);
+
+        Ok(())
+    }
+
     async fn get_indices(
         &self,
         table_ids: &IndexMap<(String, String), TableId>,
@@ -1234,123 +1306,37 @@ impl<'a> SqlSchemaDescriber<'a> {
                 &[Array(Some(namespaces.iter().map(|v| v.as_str().into()).collect()))],
             )
             .await?;
-        let mut current_index: Option<IndexId> = None;
 
-        for row in rows {
-            let namespace = row.get_expect_string("namespace");
-            let table_name = row.get_expect_string("table_name");
-            let table_id: TableId = match table_ids.get(&(namespace, table_name)) {
-                Some(id) => *id,
-                None => continue,
-            };
+        let mut result_rows = Vec::new();
+        let mut index_rows = rows.into_iter().peekable();
 
-            let column_name = row.get_expect_string("column_name");
-            let column_id = match sql_schema.walk(table_id).column(&column_name) {
-                Some(col) => col.id,
-                _ => continue,
-            };
+        loop {
+            result_rows.clear();
+            group_next_index(&mut result_rows, &mut index_rows);
 
-            let index_name = row.get_expect_string("index_name");
-            let is_unique = row.get_expect_bool("is_unique");
-            let is_primary_key = row.get_expect_bool("is_primary_key");
-            let column_index = row.get_expect_i64("column_index");
-            let index_algo = row.get_expect_string("index_algo");
+            if result_rows.is_empty() {
+                return Ok(());
+            }
 
-            let sort_order = row.get_string("column_order").map(|v| match v.as_ref() {
-                "ASC" => SQLSortOrder::Asc,
-                "DESC" => SQLSortOrder::Desc,
-                misc => panic!("Unexpected sort order `{misc}`, collation should be ASC, DESC or Null"),
-            });
-
-            let algorithm = if self.is_cockroach() {
-                match index_algo.as_str() {
-                    "inverted" => SqlIndexAlgorithm::Gin,
-                    _ => SqlIndexAlgorithm::BTree,
-                }
-            } else {
-                match index_algo.as_str() {
-                    "btree" => SqlIndexAlgorithm::BTree,
-                    "hash" => SqlIndexAlgorithm::Hash,
-                    "gist" => SqlIndexAlgorithm::Gist,
-                    "gin" => SqlIndexAlgorithm::Gin,
-                    "spgist" => SqlIndexAlgorithm::SpGist,
-                    "brin" => SqlIndexAlgorithm::Brin,
-                    other => {
-                        tracing::warn!("Unknown index algorithm on {index_name}: {other}");
-                        SqlIndexAlgorithm::BTree
-                    }
-                }
-            };
-
-            if column_index == 0 {
-                // new index!
-                let index_id = if is_primary_key {
-                    sql_schema.push_primary_key(table_id, index_name)
-                } else if is_unique {
-                    sql_schema.push_unique_constraint(table_id, index_name)
-                } else {
-                    sql_schema.push_index(table_id, index_name)
+            // * Expression Indexes
+            if result_rows.iter().any(|row| row.get_string("column_name").is_none()) {
+                let row = result_rows.first().unwrap();
+                let namespace = row.get_expect_string("namespace");
+                let table_name = row.get_expect_string("table_name");
+                let table_id: TableId = match table_ids.get(&(namespace, table_name)) {
+                    Some(id) => *id,
+                    None => continue,
                 };
 
-                if is_primary_key || is_unique {
-                    let mut constraint_options = BitFlags::empty();
+                pg_ext
+                    .expression_indexes
+                    .push((table_id, row.get_expect_string("index_name")));
 
-                    if let Some(true) = row.get_bool("condeferrable") {
-                        constraint_options |= ConstraintOption::Deferrable;
-                    }
-
-                    if let Some(true) = row.get_bool("condeferred") {
-                        constraint_options |= ConstraintOption::Deferred;
-                    }
-
-                    pg_ext
-                        .constraint_options
-                        .insert(Constraint::Index(index_id), constraint_options);
-                }
-
-                current_index = Some(index_id);
+                continue;
             }
 
-            let index_id = current_index.unwrap();
-            let operator_class = if !matches!(algorithm, SqlIndexAlgorithm::BTree | SqlIndexAlgorithm::Hash) {
-                row.get_string("opclass")
-                    .map(|c| (c, row.get_bool("opcdefault").unwrap_or_default()))
-                    .map(|(c, is_default)| SQLOperatorClass {
-                        kind: SQLOperatorClassKind::from(c.as_str()),
-                        is_default,
-                    })
-            } else {
-                None
-            };
-
-            let index_field_id = sql_schema.push_index_column(IndexColumn {
-                index_id,
-                column_id,
-                sort_order,
-                length: None,
-            });
-
-            pg_ext.indexes.push((index_id, algorithm));
-
-            // only enable nulls first/last on Postgres
-            if !self.is_cockroach() && algorithm == SqlIndexAlgorithm::BTree && !is_primary_key {
-                let nulls_first = row.get_expect_bool("nulls_first");
-
-                let position = if nulls_first {
-                    IndexNullPosition::First
-                } else {
-                    IndexNullPosition::Last
-                };
-
-                pg_ext.index_null_position.insert(index_field_id, position);
-            }
-
-            if let Some(opclass) = operator_class {
-                pg_ext.opclasses.push((index_field_id, opclass));
-            }
+            index_from_row(result_rows.drain(..), table_ids, sql_schema, pg_ext, self.circumstances);
         }
-
-        Ok(())
     }
 
     async fn get_sequences(&self, sql_schema: &SqlSchema, postgres_ext: &mut PostgresSchemaExt) -> DescriberResult<()> {
@@ -1458,6 +1444,151 @@ impl<'a> SqlSchemaDescriber<'a> {
         }
 
         Ok(())
+    }
+}
+
+fn group_next_index<T>(result_rows: &mut Vec<ResultRow>, index_rows: &mut Peekable<T>)
+where
+    T: Iterator<Item = ResultRow>,
+{
+    let idx_name = match index_rows.peek() {
+        Some(idx_name) => idx_name.get_expect_string("index_name"),
+        None => return,
+    };
+
+    while let Some(row) = index_rows.peek() {
+        if row.get_expect_string("index_name") == idx_name {
+            result_rows.push(index_rows.next().unwrap());
+        } else {
+            return;
+        }
+    }
+}
+
+fn index_from_row(
+    rows: impl Iterator<Item = ResultRow>,
+    table_ids: &IndexMap<(String, String), TableId>,
+    sql_schema: &mut SqlSchema,
+    pg_ext: &mut PostgresSchemaExt,
+    circumstances: BitFlags<Circumstances>,
+) {
+    let mut current_index = None;
+
+    for row in rows {
+        let namespace = row.get_expect_string("namespace");
+        let table_name = row.get_expect_string("table_name");
+        let table_id: TableId = match table_ids.get(&(namespace, table_name)) {
+            Some(id) => *id,
+            None => continue,
+        };
+
+        let column_name = row.get_expect_string("column_name");
+
+        let column_id = match sql_schema.walk(table_id).column(&column_name) {
+            Some(col) => col.id,
+            _ => continue,
+        };
+
+        let index_name = row.get_expect_string("index_name");
+        let is_unique = row.get_expect_bool("is_unique");
+        let is_primary_key = row.get_expect_bool("is_primary_key");
+        let column_index = row.get_expect_i64("column_index");
+        let index_algo = row.get_expect_string("index_algo");
+
+        let sort_order = row.get_string("column_order").map(|v| match v.as_ref() {
+            "ASC" => SQLSortOrder::Asc,
+            "DESC" => SQLSortOrder::Desc,
+            misc => panic!("Unexpected sort order `{misc}`, collation should be ASC, DESC or Null"),
+        });
+
+        let algorithm = if circumstances.contains(Circumstances::Cockroach) {
+            match index_algo.as_str() {
+                "inverted" => SqlIndexAlgorithm::Gin,
+                _ => SqlIndexAlgorithm::BTree,
+            }
+        } else {
+            match index_algo.as_str() {
+                "btree" => SqlIndexAlgorithm::BTree,
+                "hash" => SqlIndexAlgorithm::Hash,
+                "gist" => SqlIndexAlgorithm::Gist,
+                "gin" => SqlIndexAlgorithm::Gin,
+                "spgist" => SqlIndexAlgorithm::SpGist,
+                "brin" => SqlIndexAlgorithm::Brin,
+                other => {
+                    tracing::warn!("Unknown index algorithm on {index_name}: {other}");
+                    SqlIndexAlgorithm::BTree
+                }
+            }
+        };
+
+        // * Note: Expression Indexes can have 1 & 2
+        if column_index == 0 {
+            // new index!
+            let index_id = if is_primary_key {
+                sql_schema.push_primary_key(table_id, index_name)
+            } else if is_unique {
+                sql_schema.push_unique_constraint(table_id, index_name)
+            } else {
+                sql_schema.push_index(table_id, index_name)
+            };
+
+            if is_primary_key || is_unique {
+                let mut constraint_options = BitFlags::empty();
+
+                if let Some(true) = row.get_bool("condeferrable") {
+                    constraint_options |= ConstraintOption::Deferrable;
+                }
+
+                if let Some(true) = row.get_bool("condeferred") {
+                    constraint_options |= ConstraintOption::Deferred;
+                }
+
+                pg_ext
+                    .constraint_options
+                    .insert(Constraint::Index(index_id), constraint_options);
+            }
+
+            current_index = Some(index_id);
+        }
+
+        let index_id = current_index.unwrap();
+        let operator_class = if !matches!(algorithm, SqlIndexAlgorithm::BTree | SqlIndexAlgorithm::Hash) {
+            row.get_string("opclass")
+                .map(|c| (c, row.get_bool("opcdefault").unwrap_or_default()))
+                .map(|(c, is_default)| SQLOperatorClass {
+                    kind: SQLOperatorClassKind::from(c.as_str()),
+                    is_default,
+                })
+        } else {
+            None
+        };
+
+        let index_field_id = sql_schema.push_index_column(IndexColumn {
+            index_id,
+            column_id,
+            sort_order,
+            length: None,
+        });
+
+        pg_ext.indexes.push((index_id, algorithm));
+
+        // only enable nulls first/last on Postgres
+        if !circumstances.contains(Circumstances::Cockroach) && algorithm == SqlIndexAlgorithm::BTree && !is_primary_key
+        {
+            let nulls_first = row.get_expect_bool("nulls_first");
+
+            let position = if nulls_first {
+                IndexNullPosition::First
+            } else {
+                IndexNullPosition::Last
+            };
+
+            pg_ext.index_null_position.insert(index_field_id, position);
+        }
+
+        if let Some(opclass) = operator_class {
+            pg_ext.opclasses.push((index_field_id, opclass));
+        }
     }
 }
 

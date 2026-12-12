@@ -301,8 +301,7 @@ fn convert_scalar_list_filter(
         }
         ScalarListCondition::IsEmpty(true) => comparable.compare_raw("=", Value::Array(Some(vec![])).raw()),
         ScalarListCondition::IsEmpty(false) => comparable.compare_raw("<>", Value::Array(Some(vec![])).raw()),
-        // feature gate stuff
-        _ => unreachable!(),
+        _ => unreachable!("Required feature isn't enabled!"),
     };
 
     ConditionTree::single(condition)
@@ -762,8 +761,9 @@ fn default_scalar_filter(
 
             comparable.not_matches(query)
         }
-        // feature-gated stuff
-        _ => unreachable!(),
+        ScalarCondition::JsonCompare(_) => unreachable!(),
+        ScalarCondition::IsSet(_) => unreachable!(),
+        _ => unreachable!("Feature that should be enabled is not!"),
     };
 
     ConditionTree::single(condition)
@@ -946,8 +946,9 @@ fn insensitive_scalar_filter(
 
             comparable.not_matches(query)
         }
-        // feature gate stuff
-        _ => unreachable!(),
+        ScalarCondition::JsonCompare(_) => unreachable!(),
+        ScalarCondition::IsSet(_) => unreachable!(),
+        _ => unreachable!("Feature that should be enabled is not!"),
     };
 
     ConditionTree::single(condition)

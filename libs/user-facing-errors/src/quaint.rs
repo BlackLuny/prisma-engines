@@ -1,5 +1,5 @@
 use crate::{common, query_engine, KnownError};
-use indoc::formatdoc;
+use common::ModelKind;
 use quaint::{error::ErrorKind, prelude::ConnectionInfo};
 
 impl From<&quaint::error::DatabaseConstraint> for query_engine::DatabaseConstraint {
@@ -22,17 +22,6 @@ impl From<quaint::error::DatabaseConstraint> for query_engine::DatabaseConstrain
             quaint::error::DatabaseConstraint::CannotParse => Self::CannotParse,
         }
     }
-}
-
-pub fn invalid_connection_string_description(error_details: &str) -> String {
-    let docs = r#"https://www.prisma.io/docs/reference/database-reference/connection-urls"#;
-
-    let details = formatdoc! {r#"
-            {} in database URL. Please refer to the documentation in {} for constructing a correct
-            connection string. In some cases, certain characters must be escaped. Please
-            check the string for any illegal characters."#, error_details, docs};
-
-    details.replace('\n', " ")
 }
 
 pub fn render_quaint_error(kind: &ErrorKind, connection_info: &ConnectionInfo) -> Option<KnownError> {
@@ -59,7 +48,6 @@ pub fn render_quaint_error(kind: &ErrorKind, connection_info: &ConnectionInfo) -
                 database_port: url.port(),
             }))
         }
-
         #[cfg(feature = "mssql")]
         (ErrorKind::DatabaseDoesNotExist { .. }, ConnectionInfo::Mssql(url)) => {
             Some(KnownError::new(common::DatabaseDoesNotExist::Mssql {
@@ -238,7 +226,7 @@ pub fn render_quaint_error(kind: &ErrorKind, connection_info: &ConnectionInfo) -
         (ErrorKind::TableDoesNotExist { table: model }, ConnectionInfo::Mysql(_)) => {
             Some(KnownError::new(common::InvalidModel {
                 model: format!("{model}"),
-                kind: common::ModelKind::Table,
+                kind: ModelKind::Table,
             }))
         }
 
@@ -246,7 +234,7 @@ pub fn render_quaint_error(kind: &ErrorKind, connection_info: &ConnectionInfo) -
         (ErrorKind::TableDoesNotExist { table: model }, ConnectionInfo::Postgres(_)) => {
             Some(KnownError::new(common::InvalidModel {
                 model: format!("{model}"),
-                kind: common::ModelKind::Table,
+                kind: ModelKind::Table,
             }))
         }
 
@@ -254,7 +242,7 @@ pub fn render_quaint_error(kind: &ErrorKind, connection_info: &ConnectionInfo) -
         (ErrorKind::TableDoesNotExist { table: model }, ConnectionInfo::Sqlite { .. }) => {
             Some(KnownError::new(common::InvalidModel {
                 model: format!("{model}"),
-                kind: common::ModelKind::Table,
+                kind: ModelKind::Table,
             }))
         }
 
@@ -262,7 +250,7 @@ pub fn render_quaint_error(kind: &ErrorKind, connection_info: &ConnectionInfo) -
         (ErrorKind::TableDoesNotExist { table: model }, ConnectionInfo::Mssql(_)) => {
             Some(KnownError::new(common::InvalidModel {
                 model: format!("{model}"),
-                kind: common::ModelKind::Table,
+                kind: ModelKind::Table,
             }))
         }
 

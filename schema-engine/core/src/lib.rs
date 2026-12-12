@@ -10,25 +10,24 @@ include!(concat!(env!("OUT_DIR"), "/methods.rs"));
 #[doc(hidden)]
 pub mod commands;
 
-pub mod api;
+mod api;
 mod core_error;
 mod rpc;
-pub mod state;
+mod state;
 mod timings;
 
-pub use self::{api::GenericApi, core_error::*, rpc::rpc_api, timings::TimingsLayer};
+pub use self::{api::GenericApi, core_error::*, rpc::rpc_api, state::EngineState, timings::TimingsLayer};
 pub use schema_connector;
 
 use enumflags2::BitFlags;
-use psl::{builtin_connectors::*, parser_database::SourceFile, Datasource, PreviewFeature, ValidatedSchema};
-use schema_connector::ConnectorParams;
-use std::{env, path::Path};
-use user_facing_errors::common::InvalidConnectionString;
-
 #[cfg(feature = "mongodb")]
 use mongodb_schema_connector::MongoDbSchemaConnector;
+use psl::{builtin_connectors::*, parser_database::SourceFile, Datasource, PreviewFeature, ValidatedSchema};
+use schema_connector::ConnectorParams;
 #[cfg(feature = "sql")]
 use sql_schema_connector::SqlSchemaConnector;
+use std::{env, path::Path};
+use user_facing_errors::common::InvalidConnectionString;
 
 fn parse_schema(schema: SourceFile) -> CoreResult<ValidatedSchema> {
     psl::parse_schema(schema).map_err(CoreError::new_schema_parser_error)
@@ -47,7 +46,7 @@ fn connector_for_connection_string(
                 preview_features,
                 shadow_database_connection_string,
             };
-            let mut connector = SqlSchemaConnector::new_postgres();
+            let mut connector = SqlSchemaConnector::new_postgres_like();
             connector.set_params(params)?;
             Ok(Box::new(connector))
         }
@@ -156,7 +155,7 @@ fn connector_for_provider(provider: &str) -> CoreResult<Box<dyn schema_connector
         p if POSTGRES.is_provider(p) => Ok(Box::new(SqlSchemaConnector::new_postgres())),
         #[cfg(feature = "postgresql")]
         p if COCKROACH.is_provider(p) => Ok(Box::new(SqlSchemaConnector::new_cockroach())),
-        #[cfg(feature = "mysql")]
+        #[cfg(feature = "msyql")]
         p if MYSQL.is_provider(p) => Ok(Box::new(SqlSchemaConnector::new_mysql())),
         #[cfg(feature = "sqlite")]
         p if SQLITE.is_provider(p) => Ok(Box::new(SqlSchemaConnector::new_sqlite())),
@@ -165,7 +164,6 @@ fn connector_for_provider(provider: &str) -> CoreResult<Box<dyn schema_connector
         // TODO: adopt a state machine pattern in the mongo connector too
         #[cfg(feature = "mongodb")]
         p if MONGODB.is_provider(p) => Ok(Box::new(MongoDbSchemaConnector::new(ConnectorParams {
-            // TODO: adopt a state machine pattern in the mongo connector too
             connection_string: String::new(),
             preview_features: Default::default(),
             shadow_database_connection_string: None,

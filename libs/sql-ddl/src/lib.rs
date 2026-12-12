@@ -6,7 +6,7 @@ pub mod mssql;
 #[cfg(feature = "mysql")]
 pub mod mysql;
 
-#[cfg(feature = "postgresql")]
+#[cfg(feature = "postgres")]
 pub mod postgres;
 
 #[cfg(feature = "sqlite")]

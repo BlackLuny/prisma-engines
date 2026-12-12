@@ -1,4 +1,6 @@
 mod connection;
+#[cfg(feature = "js-connectors")]
+mod js;
 #[cfg(feature = "mssql")]
 mod mssql;
 #[cfg(feature = "mysql")]
@@ -14,6 +16,8 @@ pub(crate) mod operations;
 use async_trait::async_trait;
 use connector_interface::{error::ConnectorError, Connector};
 
+#[cfg(feature = "js-connectors")]
+pub use js::*;
 #[cfg(feature = "mssql")]
 pub use mssql::*;
 #[cfg(feature = "mysql")]

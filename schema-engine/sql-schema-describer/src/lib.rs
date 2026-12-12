@@ -24,11 +24,10 @@ pub use self::{
     ids::*,
     walkers::*,
 };
-use enumflags2::{BitFlag, BitFlags};
+pub use either::Either;
 pub use prisma_value::PrismaValue;
 
-pub use either::Either;
-
+use enumflags2::{BitFlag, BitFlags};
 use once_cell::sync::Lazy;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -83,6 +82,8 @@ pub struct SqlSchema {
     indexes: Vec<Index>,
     /// All columns of indexes.
     index_columns: Vec<IndexColumn>,
+    /// Check constraints for every table.
+    check_constraints: Vec<(TableId, String)>,
     /// The schema's views,
     views: Vec<View>,
     /// The schema's columns that are in views.

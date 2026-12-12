@@ -21,7 +21,10 @@ mod sqlite_renderer;
 pub(crate) use common::IteratorJoin;
 
 use self::common::{Quoted, QuotedWithPrefix};
-use crate::{migration_pair::MigrationPair, sql_migration::*};
+use crate::{
+    migration_pair::MigrationPair,
+    sql_migration::{self, AlterEnum, AlterTable, RedefineTable, SequenceChanges},
+};
 use sql_schema_describer::{
     self as sql,
     walkers::{EnumWalker, ForeignKeyWalker, IndexWalker, TableWalker, UserDefinedTypeWalker, ViewWalker},
@@ -121,17 +124,21 @@ pub(crate) trait SqlRenderer {
     }
 
     #[cfg(feature = "postgresql")]
-    fn render_create_extension(&self, _create: &CreateExtension, _schema: &SqlSchema) -> Vec<String> {
+    fn render_create_extension(&self, _create: &sql_migration::CreateExtension, _schema: &SqlSchema) -> Vec<String> {
         unreachable!("render_create_extension")
     }
 
     #[cfg(feature = "postgresql")]
-    fn render_alter_extension(&self, _alter: &AlterExtension, _schemas: MigrationPair<&SqlSchema>) -> Vec<String> {
+    fn render_alter_extension(
+        &self,
+        _alter: &sql_migration::AlterExtension,
+        _schemas: MigrationPair<&SqlSchema>,
+    ) -> Vec<String> {
         unreachable!("render_alter_extension")
     }
 
     #[cfg(feature = "postgresql")]
-    fn render_drop_extension(&self, _drop: &DropExtension, _schema: &SqlSchema) -> Vec<String> {
+    fn render_drop_extension(&self, _drop: &sql_migration::DropExtension, _schema: &SqlSchema) -> Vec<String> {
         unreachable!("render_drop_extension")
     }
 }

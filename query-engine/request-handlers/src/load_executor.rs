@@ -1,6 +1,8 @@
 use psl::{builtin_connectors::*, Datasource, PreviewFeatures};
 use query_core::{executor::InterpretingExecutor, Connector, QueryExecutor};
+use std::collections::HashMap;
 use tracing::trace;
+use url::Url;
 
 #[cfg(feature = "mongodb")]
 use mongodb_query_connector::MongoDb;
@@ -12,19 +14,24 @@ pub async fn load(
     source: &Datasource,
     features: PreviewFeatures,
     url: &str,
-) -> query_core::Result<Box<dyn QueryExecutor + Send + Sync>> {
+) -> query_core::Result<Box<dyn QueryExecutor + Send + Sync + 'static>> {
     match source.active_provider {
         #[cfg(feature = "sqlite")]
         p if SQLITE.is_provider(p) => sqlite(source, url, features).await,
         #[cfg(feature = "mysql")]
         p if MYSQL.is_provider(p) => mysql(source, url, features).await,
         #[cfg(feature = "postgresql")]
-        p if POSTGRES.is_provider(p) | COCKROACH.is_provider(p) => postgres(source, url, features).await,
+        p if POSTGRES.is_provider(p) => postgres(source, url, features).await,
         #[cfg(feature = "mssql")]
         p if MSSQL.is_provider(p) => mssql(source, url, features).await,
+        #[cfg(feature = "postgresql")]
+        p if COCKROACH.is_provider(p) => postgres(source, url, features).await,
 
         #[cfg(feature = "mongodb")]
         p if MONGODB.is_provider(p) => mongodb(source, url, features).await,
+
+        #[cfg(feature = "js-connectors")]
+        p if JsConnector::is_provider(p) => jsconnector(source, url, features).await,
 
         x => Err(query_core::CoreError::ConfigurationError(format!(
             "Unsupported connector type: {x}"
@@ -41,7 +48,7 @@ async fn sqlite(
     trace!("Loading SQLite query connector...");
     let sqlite = Sqlite::from_source(source, url, features).await?;
     trace!("Loaded SQLite query connector.");
-    Ok(sql_executor(sqlite, false))
+    Ok(executor_for(sqlite, false))
 }
 
 #[cfg(feature = "postgresql")]
@@ -51,7 +58,6 @@ async fn postgres(
     features: PreviewFeatures,
 ) -> query_core::Result<Box<dyn QueryExecutor + Send + Sync>> {
     trace!("Loading Postgres query connector...");
-
     let database_str = url;
     let psql = PostgreSql::from_source(source, url, features).await?;
 
@@ -63,9 +69,8 @@ async fn postgres(
         .get("pgbouncer")
         .and_then(|flag| flag.parse().ok())
         .unwrap_or(false);
-
     trace!("Loaded Postgres query connector.");
-    Ok(sql_executor(psql, force_transactions))
+    Ok(executor_for(psql, force_transactions))
 }
 
 #[cfg(feature = "mysql")]
@@ -74,10 +79,9 @@ async fn mysql(
     url: &str,
     features: PreviewFeatures,
 ) -> query_core::Result<Box<dyn QueryExecutor + Send + Sync>> {
-    trace!("Loading MySQL query connector...");
     let mysql = Mysql::from_source(source, url, features).await?;
     trace!("Loaded MySQL query connector.");
-    Ok(sql_executor(mysql, false))
+    Ok(executor_for(mysql, false))
 }
 
 #[cfg(feature = "mssql")]
@@ -89,10 +93,10 @@ async fn mssql(
     trace!("Loading SQL Server query connector...");
     let mssql = Mssql::from_source(source, url, features).await?;
     trace!("Loaded SQL Server query connector.");
-    Ok(sql_executor(mssql, false))
+    Ok(executor_for(mssql, false))
 }
 
-fn sql_executor<T>(connector: T, force_transactions: bool) -> Box<dyn QueryExecutor + Send + Sync>
+fn executor_for<T>(connector: T, force_transactions: bool) -> Box<dyn QueryExecutor + Send + Sync>
 where
     T: Connector + Send + Sync + 'static,
 {
@@ -108,5 +112,17 @@ async fn mongodb(
     trace!("Loading MongoDB query connector...");
     let mongo = MongoDb::new(source, url).await?;
     trace!("Loaded MongoDB query connector.");
-    Ok(Box::new(InterpretingExecutor::new(mongo, false)))
+    Ok(executor_for(mongo, false))
+}
+
+#[cfg(feature = "js-connectors")]
+async fn jsconnector(
+    source: &Datasource,
+    url: &str,
+    features: PreviewFeatures,
+) -> Result<Box<dyn QueryExecutor + Send + Sync>, query_core::CoreError> {
+    trace!("Loading js connector ...");
+    let js = Js::from_source(source, url, features).await?;
+    trace!("Loaded js connector ...");
+    Ok(executor_for(js, false))
 }
